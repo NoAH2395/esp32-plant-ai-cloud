@@ -63,21 +63,33 @@ def health_check():
     return {"status": "online", "service": "ESP32 Smart Plant AI Cloud (Blynk)"}
 
 def get_weather_by_location(lat: float, lon: float):
-    url = (
-        f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-        "&current=temperature_2m,relative_humidity_2m,cloud_cover,uv_index"
-        "&hourly=precipitation_probability&forecast_days=1&timezone=auto"
-    )
-    res = requests.get(url, timeout=10).json()
-    current = res["current"]
-    rain_probs = res["hourly"]["precipitation_probability"][:3]
-    return {
-        "temp": current["temperature_2m"],
-        "humidity": current["relative_humidity_2m"],
-        "cloud_cover": current["cloud_cover"],
-        "uv_index": current["uv_index"],
-        "rain_prob_3h": max(rain_probs) if rain_probs else 0
-    }
+    try:
+        url = (
+            f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+            "&current=temperature_2m,relative_humidity_2m,cloud_cover"
+            "&hourly=precipitation_probability,uv_index&forecast_days=1&timezone=auto"
+        )
+        res = requests.get(url, timeout=10).json()
+        current = res["current"]
+        hourly = res.get("hourly", {})
+        rain_probs = hourly.get("precipitation_probability", [0])[:3]
+        uv_list = hourly.get("uv_index", [5.0])[:3]
+        return {
+            "temp": current["temperature_2m"],
+            "humidity": current["relative_humidity_2m"],
+            "cloud_cover": current["cloud_cover"],
+            "uv_index": max(uv_list) if uv_list else 5.0,
+            "rain_prob_3h": max(rain_probs) if rain_probs else 0
+        }
+    except Exception as e:
+        print("Loi Open-Meteo, dung thoi tiet du phong:", e)
+        return {
+            "temp": 29.0,
+            "humidity": 70,
+            "cloud_cover": 25,
+            "uv_index": 5.5,
+            "rain_prob_3h": 15
+        }
 
 def sync_to_blynk(soil_moisture: float, temp: float, status_text: str, alert_msg: str, should_notify: bool):
     try:
