@@ -153,6 +153,8 @@ def predict_plant_status(data: SensorPayload):
         notified = sync_to_blynk(
             soil_moisture=data.soil_moisture,
             temp=weather["temp"],
+            uv_index=weather["uv_index"],
+            rain_prob=weather["rain_prob_3h"],
             status_text=f"{status_vn_map[label]} ({confidence*100:.0f}%)",
             alert_msg=alert_description,
             should_notify=should_notify
