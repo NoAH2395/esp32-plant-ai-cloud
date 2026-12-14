@@ -1,5 +1,7 @@
 import time
 import urllib.parse
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import requests
 import joblib
 import numpy as np
@@ -19,7 +21,6 @@ last_alert_label = 0
 def load_or_train_model():
     try:
         loaded = joblib.load("plant_ai_model.joblib")
-        # Chạy thử 1 mẫu để kiểm tra tương thích phiên bản scikit-learn
         loaded.predict(np.array([[50.0, 28.0, 70.0, 20.0, 5.0, 10.0]]))
         return loaded
     except Exception as e:
@@ -65,24 +66,34 @@ def health_check():
 def get_weather_by_location(lat: float, lon: float):
     try:
         url = (
-            f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-            "&current=temperature_2m,relative_humidity_2m,cloud_cover"
-            "&hourly=precipitation_probability,uv_index&forecast_days=1&timezone=auto"
+            f"https://api.open-meteo.com/v1/forecast?"
+            f"latitude={lat}&longitude={lon}"
+            f"&current=temperature_2m,relative_humidity_2m,cloud_cover"
+            f"&hourly=uv_index,precipitation_probability"
+            f"&timezone=Asia%2FHo_Chi_Minh&forecast_days=2"
         )
-        res = requests.get(url, timeout=10).json()
+        res = requests.get(url, timeout=8).json()
         current = res["current"]
-        hourly = res.get("hourly", {})
-        rain_probs = hourly.get("precipitation_probability", [0])[:3]
-        uv_list = hourly.get("uv_index", [5.0])[:3]
+        hourly = res["hourly"]
+
+        # Lấy đúng giờ hiện tại ở Việt Nam (UTC+7)
+        vn_now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        current_hour_str = vn_now.strftime("%Y-%m-%dT%H:00")
+        idx = hourly["time"].index(current_hour_str)
+
+        # Lấy mức cao nhất trong 3 giờ tới (từ idx đến idx + 3)
+        max_uv_3h = max(hourly["uv_index"][idx : idx + 3])
+        max_rain_3h = max(hourly["precipitation_probability"][idx : idx + 3])
+
         return {
             "temp": current["temperature_2m"],
             "humidity": current["relative_humidity_2m"],
             "cloud_cover": current["cloud_cover"],
-            "uv_index": max(uv_list) if uv_list else 5.0,
-            "rain_prob_3h": max(rain_probs) if rain_probs else 0
+            "uv_index": max_uv_3h,
+            "rain_prob_3h": max_rain_3h,
         }
     except Exception as e:
-        print("Loi Open-Meteo, dung thoi tiet du phong:", e)
+        print("Loi lay thoi tiet, dung du lieu du phong:", e)
         return {
             "temp": 29.0,
             "humidity": 70,
@@ -149,6 +160,7 @@ def predict_plant_status(data: SensorPayload):
                 last_alert_label = label
         else:
             last_alert_label = 0
+            last_alert_time = 0
 
         notified = sync_to_blynk(
             soil_moisture=data.soil_moisture,
