@@ -6,6 +6,7 @@ import requests
 import joblib
 import numpy as np
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sklearn.ensemble import RandomForestClassifier
 
@@ -63,6 +64,121 @@ class SensorPayload(BaseModel):
 def health_check():
     return {"status": "online", "service": "ESP32 Smart Plant AI Cloud (Blynk)"}
 
+@app.get("/dashboard", response_class=HTMLResponse)
+def mobile_dashboard():
+    return """
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Giám Sát Cây AI</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { background: #14171a; color: #f1f5f9; padding: 16px; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; }
+  .card { width: 100%; max-width: 480px; background: linear-gradient(145deg, #1e242b, #171b20); border: 1px solid #2d3640; border-radius: 20px; padding: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .title { font-size: 16px; font-weight: 700; color: #e2e8f0; }
+  .live-badge { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: rgba(34,197,94,0.15); color: #4ade80; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; background: #4ade80; border-radius: 50%; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .ai-banner { padding: 16px; border-radius: 14px; margin-bottom: 16px; background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.35); transition: 0.3s; }
+  .ai-banner.water { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.4); }
+  .ai-banner.sun { background: rgba(251,146,60,0.16); border-color: rgba(251,146,60,0.45); }
+  .ai-banner.danger { background: rgba(248,113,113,0.16); border-color: rgba(248,113,113,0.45); }
+  .ai-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin-bottom: 5px; }
+  .ai-value { font-size: 20px; font-weight: 700; color: #ffffff; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .metric { background: #222932; border: 1px solid #2e3742; border-radius: 14px; padding: 14px; }
+  .metric.full { grid-column: span 2; }
+  .metric-top { font-size: 13px; color: #94a3b8; margin-bottom: 8px; }
+  .metric-val { font-size: 24px; font-weight: 700; color: #f8fafc; }
+  .metric-sub { font-size: 11px; color: #64748b; margin-top: 5px; }
+  .bar-bg { width: 100%; height: 6px; background: #14171a; border-radius: 99px; margin-top: 10px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 0%; background: #22c55e; border-radius: 99px; transition: width 0.4s ease; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <div class="title">🌿 GIÁM SÁT CÂY AI</div>
+    <div class="live-badge"><span class="dot"></span><span id="sync-time">--:--:--</span></div>
+  </div>
+  <div class="ai-banner" id="ai-box">
+    <div class="ai-label">Đề xuất từ mô hình AI (V2)</div>
+    <div class="ai-value" id="v2-status">Đang tải...</div>
+  </div>
+  <div class="grid">
+    <div class="metric">
+      <div class="metric-top">💧 Độ ẩm đất (V0)</div>
+      <div class="metric-val"><span id="v0-soil">--</span>%</div>
+      <div class="bar-bg"><div class="bar-fill" id="soil-bar"></div></div>
+    </div>
+    <div class="metric">
+      <div class="metric-top">🌡️ Nhiệt độ (V1)</div>
+      <div class="metric-val"><span id="v1-temp">--</span>°C</div>
+      <div class="metric-sub">Ngũ Hành Sơn, Đà Nẵng</div>
+    </div>
+    <div class="metric">
+      <div class="metric-top">🌫️ Độ ẩm không khí (V5)</div>
+      <div class="metric-val"><span id="v5-hum">--</span>%</div>
+      <div class="metric-sub">Môi trường xung quanh</div>
+    </div>
+    <div class="metric">
+      <div class="metric-top">☀️ Chỉ số UV (V3)</div>
+      <div class="metric-val" id="v3-uv">--</div>
+      <div class="metric-sub" id="uv-desc">Ngưỡng che nắng: ≥ 7.0</div>
+    </div>
+    <div class="metric full">
+      <div class="metric-top">🌧️ Khả năng mưa 3 giờ tới (V4)</div>
+      <div class="metric-val"><span id="v4-rain">--</span>%</div>
+      <div class="metric-sub">AI tự động hoãn tưới nếu xác suất mưa ≥ 50%</div>
+    </div>
+  </div>
+</div>
+<script>
+  const BLYNK_TOKEN = "L6K4RdUibCQg_ssnEuHJ2r0AhT6fWIKt";
+  const API_URL = `https://blynk.cloud/external/api/get?token=${BLYNK_TOKEN}&V0&V1&V2&V3&V4&V5`;
+
+  async function updateDashboard() {
+    try {
+      const res = await fetch(API_URL);
+      const data = await res.json();
+
+      const soil = parseFloat(data.V0 ?? 0);
+      document.getElementById("v0-soil").innerText = soil.toFixed(1);
+      const bar = document.getElementById("soil-bar");
+      bar.style.width = Math.min(Math.max(soil, 0), 100) + "%";
+      bar.style.background = soil < 35 ? "#38bdf8" : "#22c55e";
+
+      document.getElementById("v1-temp").innerText = data.V1 ?? "--";
+      document.getElementById("v5-hum").innerText = data.V5 ?? "--";
+
+      const statusText = String(data.V2 ?? "Chưa có dữ liệu");
+      document.getElementById("v2-status").innerText = statusText;
+      const aiBox = document.getElementById("ai-box");
+      aiBox.className = "ai-banner";
+      if (statusText.includes("tưới & che")) aiBox.classList.add("danger");
+      else if (statusText.includes("tưới")) aiBox.classList.add("water");
+      else if (statusText.includes("che nắng")) aiBox.classList.add("sun");
+
+      const uv = parseFloat(data.V3 ?? 0);
+      document.getElementById("v3-uv").innerText = uv.toFixed(1);
+      document.getElementById("uv-desc").innerText = uv >= 7 ? "⚠️ Nắng gắt" : (uv >= 3 ? "Mức trung bình" : "Mức an toàn");
+
+      document.getElementById("v4-rain").innerText = data.V4 ?? "0";
+      document.getElementById("sync-time").innerText = new Date().toLocaleTimeString("vi-VN");
+    } catch (e) {
+      document.getElementById("sync-time").innerText = "Mất kết nối";
+    }
+  }
+  updateDashboard();
+  setInterval(updateDashboard, 1000);
+</script>
+</body>
+</html>
+"""
+
 def get_weather_by_location(lat: float, lon: float):
     try:
         url = (
@@ -76,12 +192,10 @@ def get_weather_by_location(lat: float, lon: float):
         current = res["current"]
         hourly = res["hourly"]
 
-        # Lấy đúng giờ hiện tại ở Việt Nam (UTC+7)
         vn_now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         current_hour_str = vn_now.strftime("%Y-%m-%dT%H:00")
         idx = hourly["time"].index(current_hour_str)
 
-        # Lấy mức cao nhất trong 3 giờ tới (từ idx đến idx + 3)
         max_uv_3h = max(hourly["uv_index"][idx : idx + 3])
         max_rain_3h = max(hourly["precipitation_probability"][idx : idx + 3])
 
@@ -107,7 +221,7 @@ def sync_to_blynk(soil_moisture: float, temp: float, humidity: int, uv_index: fl
         encoded_status = urllib.parse.quote(status_text)
         update_url = (
             f"https://blynk.cloud/external/api/batch/update?token={BLYNK_TOKEN}"
-            f"&V0={soil_moisture}&V1={temp}&V2={encoded_status}&V3={uv_index}&V4={rain_prob}"
+            f"&V0={soil_moisture}&V1={temp}&V2={encoded_status}&V3={uv_index}&V4={rain_prob}&V5={humidity}"
         )
         requests.get(update_url, timeout=10)
 
@@ -153,8 +267,8 @@ def predict_plant_status(data: SensorPayload):
                 should_notify = True
                 alert_description = (
                     f"{status_vn_map[label]}! Độ ẩm đất: {data.soil_moisture}%, "
-                    f"Nhiệt độ: {weather['temp']}°C, UV: {weather['uv_index']}, "
-                    f"Khả năng mưa: {weather['rain_prob_3h']}%."
+                    f"Nhiệt độ: {weather['temp']}°C, Độ ẩm KK: {weather['humidity']}%, "
+                    f"UV: {weather['uv_index']}, Khả năng mưa: {weather['rain_prob_3h']}%."
                 )
                 last_alert_time = now
                 last_alert_label = label
