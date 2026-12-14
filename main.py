@@ -102,7 +102,7 @@ def get_weather_by_location(lat: float, lon: float):
             "rain_prob_3h": 15
         }
 
-def sync_to_blynk(soil_moisture: float, temp: float, uv_index: float, rain_prob: int, status_text: str, alert_msg: str, should_notify: bool):
+def sync_to_blynk(soil_moisture: float, temp: float, humidity: int, uv_index: float, rain_prob: int, status_text: str, alert_msg: str, should_notify: bool):
     try:
         encoded_status = urllib.parse.quote(status_text)
         update_url = (
