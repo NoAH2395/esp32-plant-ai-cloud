@@ -101,7 +101,7 @@ def mobile_dashboard():
 <body>
 <div class="card">
   <div class="header">
-    <div class="title">🌿 GIÁM SÁT CÂY AI</div>
+    <div class="title"> GIÁM SÁT CÂY AI</div>
     <div class="live-badge"><span class="dot"></span><span id="sync-time">--:--:--</span></div>
   </div>
   <div class="ai-banner" id="ai-box">
